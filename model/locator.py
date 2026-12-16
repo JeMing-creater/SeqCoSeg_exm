@@ -18,7 +18,7 @@ def localization_features(encoder, image, device):
     return torch.cat((fine, context), dim=1)[0].half()
 
 
-class LesionLocator(nn.Module):
+class LesionLocalizationHead(nn.Module):
     def __init__(self):
         super().__init__()
         self.layers = nn.Sequential(
@@ -33,6 +33,9 @@ class LesionLocator(nn.Module):
 
     def forward(self, features):
         return self.layers(features)
+
+
+LesionLocator = LesionLocalizationHead
 
 
 def occupancy_loss(logits, occupancy):

@@ -8,7 +8,7 @@ import torch
 from torch.nn import functional as F
 
 from model.encoder import sequence_encoder
-from model.locator import LesionLocator, localization_features
+from model.locator import LesionLocalizationHead, localization_features
 from src.cli import cuda_setup, inputs, load_data
 from src.data import native_case, read_case
 from src.features import FeatureCache
@@ -29,7 +29,7 @@ def save_arrays(path, **arrays):
 
 
 def axial_layout(shape, anchor):
-    """Place three windows through a common in-plane heatmap anchor."""
+    """Place three windows at the in-plane position of the reference window."""
     lo, hi = min(int(shape[2] - ROI[2]), 0), max(int(shape[2] - ROI[2]), 0)
     span = AXIAL_OFFSETS[-1] - AXIAL_OFFSETS[0]
     first = np.clip(anchor[2] + AXIAL_OFFSETS[0], lo, max(lo, hi - span))
@@ -137,7 +137,8 @@ def main():
     inputs(parser)
     parser.add_argument('--dataset', choices=('gcnc', 'foshan'), required=True)
     parser.add_argument('--mars', type=Path, required=True, help='Official MARS checkpoint')
-    parser.add_argument('--locator', type=Path, required=True, help='Dataset-specific lesion locator')
+    parser.add_argument('--localization-head', '--locator', type=Path, required=True,
+                        help='Dataset-specific trained lesion localization head checkpoint')
     parser.add_argument('--feature-cache', type=Path, required=True, help='Destination feature directory')
     parser.add_argument('--splits', nargs='+', choices=('train', 'val', 'test'), default=['train', 'val', 'test'])
     parser.add_argument('--limit', type=int, help='Maximum cases per requested split')
@@ -148,16 +149,16 @@ def main():
     data = load_data(args, args.dataset)
     device = torch.device('cuda')
     encoder = sequence_encoder(args.mars, device)
-    state = torch.load(args.locator, map_location='cpu', weights_only=True)
+    state = torch.load(args.localization_head, map_location='cpu', weights_only=True)
     for name, value in [('manifest_sha256', data['manifest_sha256']),
                         ('mars_sha256', MARS_SHA), ('roi', ROI.tolist())]:
         if state[name] != value:
             raise ValueError(f'Locator checkpoint has an incompatible {name}')
-    locator = LesionLocator().to(device).eval()
-    locator.load_state_dict(state['state_dict'], strict=True)
+    localization_head = LesionLocalizationHead().to(device).eval()
+    localization_head.load_state_dict(state['state_dict'], strict=True)
     cache = FeatureCache(args.dataset, args.feature_cache)
     contract = dict(dataset=args.dataset, manifest_sha256=data['manifest_sha256'],
-                    mars_sha256=MARS_SHA, locator_sha256=file_sha256(args.locator),
+                    mars_sha256=MARS_SHA, locator_sha256=file_sha256(args.localization_head),
                     axial_offsets=AXIAL_OFFSETS.tolist())
     receipt = cache.root / 'feature_protocol.json'
     if receipt.is_file():
@@ -179,10 +180,10 @@ def main():
             reader = read_case(row, data)
             features = localization_features(encoder, reader.read('image'), device)
             with torch.inference_mode(), torch.autocast('cuda', dtype=torch.bfloat16):
-                heatmap = locator(features[None]).sigmoid()[0, 0].float().cpu().numpy()
+                lesion_heatmap = localization_head(features[None]).sigmoid()[0, 0].float().cpu().numpy()
             shape = np.array(reader.metadata['shape'][1:])
-            anchor = proposal_starts(heatmap, shape, budget=1)[0]
-            build(cache, data, row, reader, encoder, anchor, device)
+            reference_window_start = proposal_starts(lesion_heatmap, shape, budget=1)[0]
+            build(cache, data, row, reader, encoder, reference_window_start, device)
             if i == 1 or i % 16 == 0 or i == len(rows):
                 print(f'{split}: {i}/{len(rows)}', flush=True)
 

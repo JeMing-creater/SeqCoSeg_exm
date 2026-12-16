@@ -11,6 +11,13 @@ This repository contains the SeqCoSeg training and evaluation code for the three
 
 The two datasets use the same sequence coupling model in [model/](model/). The [src/](src/) directory contains dataset loading, MARS feature preparation, spatial transforms, training losses and evaluation.
 
+| Methodology | Code |
+| --- | --- |
+| Shared lesion heatmap and reference window | `LesionLocalizationHead` in [model/locator.py](model/locator.py) and `reference_window_start` in [src/preprocess.py](src/preprocess.py) |
+| Image-Conditioned Sequence Coupling (ICSC) | `joint_state_scores` computes the scores from `unary_evidence` and `pairwise_interactions` in [model/seqcoseg.py](model/seqcoseg.py) |
+| Local State Co-occurrence Supervision (LSCS) | `local_state_frequencies` represents the target Q and `lambda_co` weights the loss in [model/seqcoseg.py](model/seqcoseg.py) |
+| Decoding and segmentation loss | `decode_lesion_logits` marginalizes the joint states. `grid_loss` and `native_loss` apply the segmentation objectives in [src/losses.py](src/losses.py). |
+
 ## Environment and inputs
 
 The experiment environment uses Python 3.11, PyTorch 2.6.0 (CUDA 12.4) and MONAI 1.5.2. Install the CUDA build of PyTorch and then the remaining dependencies.
@@ -64,12 +71,12 @@ When starting from the aligned MRI slab caches, run the preprocessing module wit
 
     python -m src.preprocess --dataset gcnc --manifest "$GCNC_MANIFEST" \
         --reference-root "$GCNC_REFS" --image-cache "$GCNC_IMAGES" \
-        --mars "$MARS_WEIGHTS" --locator "$GCNC_LOCATOR" \
+        --mars "$MARS_WEIGHTS" --localization-head "$GCNC_LOCATOR" \
         --feature-cache "$GCNC_FEATURES" --splits train val test
 
     python -m src.preprocess --dataset foshan --manifest "$FS_MANIFEST" \
         --reference-root "$FS_REFS" --image-cache "$FS_IMAGES" \
-        --mars "$MARS_WEIGHTS" --locator "$FS_LOCATOR" \
+        --mars "$MARS_WEIGHTS" --localization-head "$FS_LOCATOR" \
         --feature-cache "$FS_FEATURES" --splits train val test
 
 Choose a new feature directory when rebuilding from a different locator. The original code license for reused HSL-Net utilities is included in [src/LICENSE-HSL-Net](src/LICENSE-HSL-Net).
