@@ -1,0 +1,6 @@
+torch==2.6.0
+monai==1.5.2
+numpy==2.4.4
+scipy==1.17.1
+nibabel==5.4.2
+matplotlib==3.11.2

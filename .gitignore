@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.npz
+*.npy
+*.nii
+*.nii.gz
+runs/
+results/
+cache/
+data/
+weights/
