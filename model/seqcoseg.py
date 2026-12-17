@@ -6,6 +6,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from . import layers as study
+from .checkpoint import DECODER_RENAMES, rename_module_paths
 
 ARMS = ('independent_state', 'coupled_state')
 CONDITIONAL_ARMS = (*ARMS, 'conditional_state')
@@ -57,7 +58,11 @@ class Decoder(nn.Module):
         self.deep = study.block(24, 24)
         self.middle = study.block(48, 24)
         self.fine = study.block(16 + 3 + 24, 16)
-        self.head = nn.Sequential(study.block(16, 16), nn.Conv3d(16, 3, 1))
+        self.unary_head = nn.Sequential(study.block(16, 16), nn.Conv3d(16, 3, 1))
+
+    def _load_from_state_dict(self, state_dict, prefix, *args):
+        rename_module_paths(state_dict, DECODER_RENAMES, prefix)
+        super()._load_from_state_dict(state_dict, prefix, *args)
 
     def forward(self, levels, raw, arm):
         fine, mid, deep = levels
@@ -66,7 +71,7 @@ class Decoder(nn.Module):
         raw = raw.unsqueeze(0).expand(3, -1, -1, -1, -1)
         fine = self.fine(torch.cat((self.fine_input(fine, arm), raw, study.up(mid, fine)), 1))
         # Axis 0 is the sequence anchor, and channels provide separate output weights.
-        logits = self.head(fine)
+        logits = self.unary_head(fine)
         return torch.stack([logits[i, i] for i in range(3)])[None].float()
 
 
@@ -106,7 +111,7 @@ class ContextDecoder(Decoder):
 
     def forward(self, levels, raw, arm):
         local = self.decode_features(levels, raw, arm)
-        logits = self.head(local)
+        logits = self.unary_head(local)
         return torch.stack([logits[i, i] for i in range(3)])[None].float()
 
 
@@ -132,11 +137,6 @@ class SequenceState(ContextDecoder):
             count = states[:, a] + states[:, b]
             self.pair_events.append(((count == 1).nonzero().flatten().tolist(),
                                      (count == 2).nonzero().flatten().tolist()))
-
-    @property
-    def unary_head(self):
-        # Keep the registered "head" path used by archived checkpoints.
-        return self.head
 
     def joint_state_scores(self, multiscale_features, window_image, arm):
         """Image-Conditioned Sequence Coupling, returning the eight state scores S."""

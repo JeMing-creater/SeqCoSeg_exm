@@ -3,6 +3,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from .checkpoint import LOCALIZATION_RENAMES, rename_module_paths
+
 LOCALIZER_SHAPE = (128, 128, 32)
 
 
@@ -21,7 +23,7 @@ def localization_features(encoder, image, device):
 class LesionLocalizationHead(nn.Module):
     def __init__(self):
         super().__init__()
-        self.layers = nn.Sequential(
+        self.heatmap_head = nn.Sequential(
             nn.Conv3d(3 * (96 + 192), 24, 1, bias=False),
             nn.GroupNorm(6, 24),
             nn.GELU(),
@@ -31,8 +33,12 @@ class LesionLocalizationHead(nn.Module):
             nn.Conv3d(24, 1, 1),
         )
 
+    def _load_from_state_dict(self, state_dict, prefix, *args):
+        rename_module_paths(state_dict, LOCALIZATION_RENAMES, prefix)
+        super()._load_from_state_dict(state_dict, prefix, *args)
+
     def forward(self, features):
-        return self.layers(features)
+        return self.heatmap_head(features)
 
 
 LesionLocator = LesionLocalizationHead

@@ -65,6 +65,17 @@ Use the run directory created above, or provide an archived decoder with the che
 
 Each split produces metrics.json and per_case.csv with Dice and HD95 for each sequence and both postprocessing variants. The paper uses the largest connected component per sequence on the native grid. Macro HD95 averages the three distances per case over cases with all three distances defined. The GCNC split uses the locked 165-case external cohort. The limit argument runs a subset for a quick check.
 
+## Rename an archived checkpoint
+
+The evaluation and preprocessing commands accept both the archived and current parameter names. To export a copy with the current names, use the migration command below with an unused destination path.
+
+    python -m src.checkpoint_migration --kind decoder \
+        archived/locked.pt weights/seqcoseg_gcnc_seed1381.pt
+    python -m src.checkpoint_migration --kind localization \
+        archived/locator.pt weights/lesion_localization_head_gcnc.pt
+
+The decoder saves the unary head under `unary_head.*`, and the localization checkpoint saves its layers under `heatmap_head.*`. Supply the exported files through `--checkpoint` and `--localization-head`, respectively. Use the exported file's SHA-256 when supplying `--sha256`.
+
 ## Rebuild MARS features
 
 When starting from the aligned MRI slab caches, run the preprocessing module with the official MARS weight and the corresponding trained lesion locator. It locates the strongest window on the shared heatmap, applies the three axial offsets and extracts the window features with the frozen encoder. FS-NPC applies its archived physical grid resampling before segmentation feature extraction.
